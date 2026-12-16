@@ -18,6 +18,7 @@ import _ from "@/lib/translate"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useAtomValue } from "jotai"
 import { calendarModeAtom } from "@/lib/nepaliDate"
+import PeekDrawer from "@/components/features/Peek/PeekDrawer"
 
 
 const BankReconciliation = () => {
@@ -55,7 +56,8 @@ const BankReconciliation = () => {
                 <BankPicker />
                 <BankBalance />
             </div>
-            <Tabs defaultValue="Match and Reconcile">
+            <div className="flex gap-4 items-start">
+            <Tabs defaultValue="Match and Reconcile" className="flex-1 min-w-0">
                 <TabsList className="w-full">
                     <TabsTrigger value="Match and Reconcile">{_("Match and Reconcile")}</TabsTrigger>
                     <TabsTrigger value="Bank Reconciliation Statement">{_("Bank Reconciliation Statement")}</TabsTrigger>
@@ -79,6 +81,8 @@ const BankReconciliation = () => {
                     <IncorrectlyClearedEntries />
                 </TabsContent>
             </Tabs>
+            <PeekDrawer />
+            </div>
 
             <BankTransactionUnreconcileModal />
         </div>

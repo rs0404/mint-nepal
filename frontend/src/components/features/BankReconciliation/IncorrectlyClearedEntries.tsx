@@ -1,4 +1,5 @@
 import { useAtomValue } from "jotai"
+import PeekLink from "../Peek/PeekLink"
 import { MissingFiltersBanner } from "./MissingFiltersBanner"
 import { bankRecDateAtom, selectedBankAccountAtom } from "./bankRecAtoms"
 import { useCurrentCompany } from "@/hooks/useCurrentCompany"
@@ -10,7 +11,7 @@ import { formatDate } from "@/lib/date"
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/numbers"
 import { getCompanyCurrency } from "@/lib/company"
-import { getErrorMessage, slug } from "@/lib/frappe"
+import { getErrorMessage } from "@/lib/frappe"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -127,7 +128,7 @@ const IncorrectlyClearedEntriesView = () => {
                     {data.message.result.map((row: IncorrectlyClearedEntry) => (
                         <TableRow key={row.payment_entry}>
                             <TableCell>{_(row.payment_document)}</TableCell>
-                            <TableCell><a target="_blank" className="underline underline-offset-4" href={`/app/${slug(row.payment_document)}/${row.payment_entry}`}>{row.payment_entry}</a></TableCell>
+                            <TableCell><PeekLink doctype={row.payment_document} name={row.payment_entry} /></TableCell>
                             <TableCell className="text-right">{formatCurrency(row.debit, bankAccount?.account_currency ?? getCompanyCurrency(companyID))}</TableCell>
                             <TableCell className="text-right">{formatCurrency(row.credit, bankAccount?.account_currency ?? getCompanyCurrency(companyID))}</TableCell>
                             <TableCell>{formatDate(row.posting_date)}</TableCell>

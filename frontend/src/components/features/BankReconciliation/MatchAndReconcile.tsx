@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import PeekLink from "../Peek/PeekLink"
 import { bankRecAmountFilter, bankRecDateAtom, bankRecSearchText, bankRecTransactionSortOrder, bankRecRecordJournalEntryModalAtom, bankRecRecordPaymentModalAtom, bankRecSelectedTransactionAtom, bankRecTransactionTypeFilter, bankRecTransferModalAtom, bankRecVoucherSortOrder, selectedBankAccountAtom, VoucherSortOrder } from "./bankRecAtoms"
 import { H4 } from "@/components/ui/typography"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -20,7 +21,6 @@ import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/numbers"
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip"
 import { Skeleton } from "@/components/ui/skeleton"
-import { slug } from "@/lib/frappe"
 import _ from "@/lib/translate"
 import TransferModal from "./TransferModal"
 import BankEntryModal from "./BankEntryModal"
@@ -1012,18 +1012,12 @@ const VoucherItem = ({ voucher, index, isSelected, onToggleSelect }: { voucher: 
                             aria-label={_("Select {0} to match with others", [voucher.name])}
                         />
                         <Badge variant='secondary' className={cn("text-sm rounded-sm", isSuggested ? "bg-amber-100 text-amber-700" : "bg-secondary")}>{_(voucher.doctype)}</Badge>
-                        <a target="_blank"
-                            href={`/app/${slug(voucher.doctype)}/${voucher.name}`}
-                            className="underline underline-offset-2 font-medium"
-                        >{voucher.name}</a>
+                        <PeekLink doctype={voucher.doctype} name={voucher.name} className="underline-offset-2 font-medium" />
                     </div>
                     {voucher.party && voucher.party_type && <div className="flex items-center gap-2">
                         <User size='18px' />
                         <span>{_(voucher.party_type)}</span>
-                        <a target="_blank"
-                            href={`/app/${slug(voucher.party_type)}/${voucher.party}`}
-                            className="underline underline-offset-2 font-medium"
-                        >{voucher.party}</a>
+                        <PeekLink doctype="Party" partyType={voucher.party_type} name={voucher.party} className="underline-offset-2 font-medium" />
                     </div>}
                     <TooltipProvider>
                         <div className="flex items-center gap-1">

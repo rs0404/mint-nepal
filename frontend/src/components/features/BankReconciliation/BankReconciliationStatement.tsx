@@ -1,4 +1,5 @@
 import { useAtomValue } from "jotai"
+import PeekLink from "../Peek/PeekLink"
 import { MissingFiltersBanner } from "./MissingFiltersBanner"
 import { bankRecDateAtom, selectedBankAccountAtom } from "./bankRecAtoms"
 import { useCurrentCompany } from "@/hooks/useCurrentCompany"
@@ -10,7 +11,6 @@ import { formatDate } from "@/lib/date"
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/numbers"
 import { getCompanyCurrency } from "@/lib/company"
-import { slug } from "@/lib/frappe"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, FileText, ListIcon, Search, XIcon } from "lucide-react"
 import ErrorBanner from "@/components/ui/error-banner"
@@ -285,7 +285,7 @@ const BankReconciliationStatementView = () => {
                         <TableCell>{formatDate(row.posting_date)}</TableCell>
                         <TableCell>{_(row.payment_document)}</TableCell>
                         <TableCell>
-                            <a target="_blank" className="underline underline-offset-4" href={`/app/${slug(row.payment_document)}/${row.payment_entry}`}><HighlightMatch text={row.payment_entry} search={search} /></a>
+                            <PeekLink doctype={row.payment_document} name={row.payment_entry}><HighlightMatch text={row.payment_entry} search={search} /></PeekLink>
                         </TableCell>
                         <TableCell className="text-right">{formatCurrency(row.debit, row.account_currency)}</TableCell>
                         <TableCell className="text-right">{formatCurrency(row.credit, row.account_currency)}</TableCell>

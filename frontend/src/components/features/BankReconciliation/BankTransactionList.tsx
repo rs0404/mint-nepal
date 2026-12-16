@@ -1,6 +1,6 @@
-import { useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue } from "jotai"
 import { MissingFiltersBanner } from "./MissingFiltersBanner"
-import { bankRecDateAtom, bankRecTransactionSortOrder, bankRecUnreconcileModalAtom, selectedBankAccountAtom } from "./bankRecAtoms"
+import { bankRecDateAtom, bankRecTransactionSortOrder, selectedBankAccountAtom } from "./bankRecAtoms"
 import { Paragraph } from "@/components/ui/typography"
 import { formatDate } from "@/lib/date"
 import DualDate from "@/components/common/DualDate"
@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/u
 import { formatCurrency } from "@/lib/numbers"
 import { getCompanyCurrency } from "@/lib/company"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronDown, DollarSign, ExternalLink, ImportIcon, ListIcon, Search, Undo2, XCircle } from "lucide-react"
+import { ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronDown, DollarSign, ExternalLink, ImportIcon, ListIcon, Search, XCircle } from "lucide-react"
 import ErrorBanner from "@/components/ui/error-banner"
 import { Badge } from "@/components/ui/badge"
 import { sortTransactionsByDate, useGetBankTransactions } from "./utils"
@@ -23,9 +23,44 @@ import HighlightMatch from "@/components/common/HighlightMatch"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { useDebounceValue } from "usehooks-ts"
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
-import { TableVirtuoso } from "react-virtuoso"
+import { TableComponents, TableVirtuoso, TableVirtuosoHandle } from "react-virtuoso"
+import PeekLink from "../Peek/PeekLink"
+import { isDialogOpen, isTypingTarget, MatchedSummaryEntry, shortVoucherName, useGetMatchedSummary, usePeek } from "../Peek/peek"
+
+interface RowContext {
+    selected?: string,
+    onRowClick: (transaction: BankTransaction) => void,
+}
+
+/** Table row that highlights the keyboard selection and opens the drawer on click */
+const SelectableRow: TableComponents<BankTransaction, RowContext>['TableRow'] = ({ item, context, ...props }) => {
+    return <TableRow {...props}
+        data-state={context?.selected === item.name ? 'selected' : undefined}
+        className="cursor-pointer data-[state=selected]:bg-primary/5"
+        onClick={(e) => {
+            // Links and buttons inside the row do their own thing
+            if ((e.target as HTMLElement).closest('a,button')) return
+            context?.onRowClick(item)
+        }} />
+}
+
+/** "PAY-09781 → SI-01856" links for one bank line */
+const MatchedToCell = ({ entry }: { entry?: MatchedSummaryEntry }) => {
+    if (!entry?.matches.length) return <span className="text-muted-foreground">—</span>
+    return <div className="flex flex-col gap-0.5 font-mono text-xs">
+        {entry.matches.map(m => <span key={m.name} className="whitespace-nowrap">
+            <PeekLink doctype={m.doctype} name={m.name}>{shortVoucherName(m.name)}</PeekLink>
+            {m.invoices.length > 0 && <span className="text-muted-foreground"> → </span>}
+            {m.invoices.slice(0, 2).map((inv, i) => <span key={inv.name}>
+                {i > 0 && ', '}
+                <PeekLink doctype={inv.doctype} name={inv.name}>{shortVoucherName(inv.name)}</PeekLink>
+            </span>)}
+            {m.invoices.length > 2 && <span className="text-muted-foreground"> +{m.invoices.length - 2}</span>}
+        </span>)}
+    </div>
+}
 
 const BankTransactions = () => {
     const selectedBank = useAtomValue(selectedBankAccountAtom)
@@ -50,11 +85,10 @@ const BankTransactionListView = () => {
     const formattedFromDate = formatDate(dates.fromDate)
     const formattedToDate = formatDate(dates.toDate)
 
-    const setBankRecUnreconcileModalAtom = useSetAtom(bankRecUnreconcileModalAtom)
+    const { data: matchedSummary } = useGetMatchedSummary()
+    const summary = matchedSummary?.message
 
-    const onUndo = (transaction: BankTransaction) => {
-        setBankRecUnreconcileModalAtom(transaction.name)
-    }
+    const { current: peeked, isOpen: drawerOpen, openRoot } = usePeek()
 
     const [search, setSearch] = useDebounceValue('', 250)
     const [amountFilter, setAmountFilter] = useState<{ value: number, stringValue?: string | number }>({ value: 0, stringValue: '0.00' })
@@ -73,8 +107,19 @@ const BankTransactionListView = () => {
 
         const filtered = data.message.filter((transaction) => {
 
-            if (search && !transaction.description?.toLowerCase().includes(search.toLowerCase())) {
-                return false
+            if (search) {
+                const s = search.toLowerCase()
+                const entry = summary?.[transaction.name]
+                const haystack = [
+                    transaction.description,
+                    transaction.reference_number,
+                    entry?.party_name,
+                    entry?.party,
+                    ...(entry?.matches.flatMap(m => [m.name, ...m.invoices.map(i => i.name)]) ?? [])
+                ].filter(Boolean).join(' ').toLowerCase()
+                if (!haystack.includes(s)) {
+                    return false
+                }
             }
 
             if (typeFilter !== 'All') {
@@ -118,7 +163,57 @@ const BankTransactionListView = () => {
         })
 
         return sortTransactionsByDate(filtered, sortOrder)
-    }, [data, search, amountFilter, typeFilter, status, sortOrder])
+    }, [data, search, amountFilter, typeFilter, status, sortOrder, summary])
+
+    /** Keyboard: up/down move, Enter opens, / jumps to search. Esc is handled by the drawer. */
+    const [selectedIndex, setSelectedIndex] = useState(-1)
+    const virtuosoRef = useRef<TableVirtuosoHandle>(null)
+    const searchRef = useRef<HTMLInputElement>(null)
+
+    const openTransaction = useCallback((transaction: BankTransaction) => {
+        openRoot({ doctype: 'Bank Transaction', name: transaction.name })
+    }, [openRoot])
+
+    const onRowClick = useCallback((transaction: BankTransaction) => {
+        setSelectedIndex(filteredResults.findIndex(t => t.name === transaction.name))
+        openTransaction(transaction)
+    }, [filteredResults, openTransaction])
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isDialogOpen()) return
+            if (e.key === '/' && !isTypingTarget(e.target)) {
+                e.preventDefault()
+                searchRef.current?.focus()
+                return
+            }
+            if (isTypingTarget(e.target)) return
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return
+            if (!filteredResults.length) return
+            if (e.key === 'Enter') {
+                const row = filteredResults[selectedIndex]
+                if (row) {
+                    e.preventDefault()
+                    openTransaction(row)
+                }
+                return
+            }
+            e.preventDefault()
+            const next = Math.max(0, Math.min(filteredResults.length - 1, selectedIndex + (e.key === 'ArrowDown' ? 1 : -1)))
+            setSelectedIndex(next)
+            virtuosoRef.current?.scrollIntoView({ index: next, behavior: 'auto' })
+            // Follow the selection when the drawer shows a bank line
+            if (drawerOpen && peeked?.doctype === 'Bank Transaction') {
+                openTransaction(filteredResults[next])
+            }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [filteredResults, selectedIndex, drawerOpen, peeked, openTransaction])
+
+    // The drawer's bank line wins: keep the highlight on it
+    const selectedName = drawerOpen && peeked?.doctype === 'Bank Transaction' ? peeked.name : filteredResults[selectedIndex]?.name
+    const compact = drawerOpen
 
     return <div className="space-y-4 py-2">
 
@@ -142,6 +237,7 @@ const BankTransactionListView = () => {
         {data && data.message.length > 0 && <Filters
             onSearchChange={onSearchChange}
             search={search}
+            searchRef={searchRef}
             results={filteredResults}
             setAmountFilter={setAmountFilter}
             amountFilter={amountFilter}
@@ -152,21 +248,25 @@ const BankTransactionListView = () => {
         />}
 
         <TableVirtuoso
+            ref={virtuosoRef}
             data={filteredResults}
+            context={{ selected: selectedName, onRowClick }}
             components={{
                 Table: Table,
                 TableBody: TableBody,
-                TableRow: TableRow,
+                TableRow: SelectableRow,
             }}
             fixedHeaderContent={() => (
                 <TableRow>
                     <TableHead>{_("Date")}</TableHead>
                     <TableHead>{_("Description")}</TableHead>
-                    <TableHead>{_("Reference #")}</TableHead>
+                    <TableHead>{_("Party")}</TableHead>
+                    <TableHead>{_("Matched to")}</TableHead>
+                    {!compact && <TableHead>{_("Reference #")}</TableHead>}
                     <TableHead className="text-right">{_("Withdrawal")}</TableHead>
                     <TableHead className="text-right">{_("Deposit")}</TableHead>
                     <TableHead className="text-right">{_("Unallocated")}</TableHead>
-                    <TableHead>{_("Type")}</TableHead>
+                    {!compact && <TableHead>{_("Type")}</TableHead>}
                     <TableHead>{_("Status")}</TableHead>
                     <TableHead>{_("Actions")}</TableHead>
                 </TableRow>
@@ -175,12 +275,21 @@ const BankTransactionListView = () => {
                 <>
                     <TableCell><DualDate date={row.date} stacked /></TableCell>
                     <TableCell className="min-w-[240px] max-w-[360px] whitespace-normal"><span className="line-clamp-3 break-words" title={row.description}><HighlightMatch text={row.description} search={search} /></span></TableCell>
-                    <TableCell>{row.reference_number}</TableCell>
+                    <TableCell className="max-w-[180px] whitespace-normal">
+                        {summary?.[row.name]?.party ?
+                            <PeekLink doctype="Party" partyType={summary[row.name].party_type} name={summary[row.name].party as string} label={summary[row.name].party_name ?? undefined} className="line-clamp-2 break-words">
+                                <HighlightMatch text={summary[row.name].party_name ?? summary[row.name].party ?? ''} search={search} />
+                            </PeekLink> :
+                            row.party ? <span className="line-clamp-2">{row.party}</span> : <span className="text-muted-foreground">—</span>}
+                    </TableCell>
+                    <TableCell><MatchedToCell entry={summary?.[row.name]} /></TableCell>
+                    {!compact && <TableCell>{row.reference_number}</TableCell>}
                     <TableCell className="text-right">{formatCurrency(row.withdrawal, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     <TableCell className="text-right">{formatCurrency(row.deposit, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     <TableCell className="text-right">{formatCurrency(row.unallocated_amount, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
-                    <TableCell>{row.transaction_type ? <Badge variant={'outline'}>{row.transaction_type}</Badge> : null}</TableCell>
+                    {!compact && <TableCell>{row.transaction_type ? <Badge variant={'outline'}>{row.transaction_type}</Badge> : null}</TableCell>}
                     <TableCell>
+                        <button type="button" onClick={() => onRowClick(row)} title={_("Show what this line is reconciled with")} className="cursor-pointer rounded-md hover:bg-muted">
                         {(!row.allocated_amount || (row.allocated_amount && row.allocated_amount === 0)) ?
                             <div className="bg-transparent border border-border flex items-center justify-center gap-1.5 px-2 py-1 text-xs w-fit rounded-md">
                                 <XCircle className="-mt-px text-destructive" size={14} />
@@ -192,6 +301,7 @@ const BankTransactionListView = () => {
                                 <div className="bg-transparent border border-border flex items-center gap-1.5 px-2 py-1 text-xs w-fit rounded-md">
                                     <CheckCircle2 size={14} className="-mt-px text-green-600 dark:text-green-500" />
                                     {_("Reconciled")}</div>}
+                        </button>
                     </TableCell>
                     <TableCell>
                         <div className="flex gap-2">
@@ -205,14 +315,6 @@ const BankTransactionListView = () => {
                                     </a>
                                 </Button>
                             </div>
-                            {(row.allocated_amount && row.allocated_amount > 0) ? <Button
-                                variant='link'
-                                onClick={() => onUndo(row)}
-                                size='sm'
-                                className="text-destructive px-0">
-                                <Undo2 />
-                                {_("Undo")}
-                            </Button> : null}
                         </div>
                     </TableCell>
                 </>
@@ -238,6 +340,7 @@ const BankTransactionListView = () => {
 interface FilterProps {
     onSearchChange: (e: React.ChangeEvent<HTMLInputElement>) => void
     search: string
+    searchRef?: React.Ref<HTMLInputElement>
     results: BankTransaction[]
     setAmountFilter: (value: { value: number, stringValue?: string | number }) => void
     amountFilter: { value: number, stringValue?: string | number }
@@ -251,6 +354,7 @@ interface FilterProps {
 const Filters = ({
     onSearchChange,
     search,
+    searchRef,
     results,
     setAmountFilter,
     amountFilter,
@@ -271,7 +375,8 @@ const Filters = ({
             "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive"
         )}>
             <Search className="w-5 h-5 text-muted-foreground" />
-            <Input placeholder={_("Search")} type='search' onChange={onSearchChange} defaultValue={search}
+            <Input ref={searchRef} placeholder={_("Search description, party or voucher  ( / )")} type='search' onChange={onSearchChange} defaultValue={search}
+                onKeyDown={(e) => { if (e.key === 'Escape') (e.target as HTMLInputElement).blur() }}
                 className="border-none px-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0" />
             <div>
                 <span className="text-sm text-muted-foreground text-nowrap whitespace-nowrap">{results?.length} {_(results?.length === 1 ? "result" : "results")}</span>

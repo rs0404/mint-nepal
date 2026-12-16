@@ -1,4 +1,5 @@
 import { useAtomValue } from "jotai"
+import PeekLink from "../Peek/PeekLink"
 import { MissingFiltersBanner } from "./MissingFiltersBanner"
 import { bankRecDateAtom, SelectedBank, selectedBankAccountAtom } from "./bankRecAtoms"
 import { useCurrentCompany } from "@/hooks/useCurrentCompany"
@@ -118,7 +119,7 @@ const BankClearanceSummaryView = () => {
             itemContent={(_index, row) => (
                 <>
                     <TableCell>{_(row.payment_document_type)}</TableCell>
-                    <TableCell><a target="_blank" className="underline underline-offset-4" href={`/app/${slug(row.payment_document_type)}/${row.payment_entry}`}>{row.payment_entry}</a></TableCell>
+                    <TableCell><PeekLink doctype={row.payment_document_type} name={row.payment_entry} /></TableCell>
                     <TableCell>{formatDate(row.posting_date)}</TableCell>
                     <TableCell title={row.cheque_no}>
                         <Tooltip delayDuration={500}>
