@@ -7,7 +7,7 @@ colour and a group to a tag name.
 
 import frappe
 from frappe import _
-from frappe.desk.doctype.tag.tag import DocTags
+from frappe.desk.doctype.tag.tag import update_tags
 from frappe.desk.form.utils import add_comment as frappe_add_comment
 from frappe.query_builder.functions import Count
 from frappe.utils import escape_html
@@ -119,14 +119,31 @@ def delete_comment(comment: str) -> None:
 
 @frappe.whitelist(methods=["POST"])
 def set_tags(bank_transaction: str, add: str | list | None = None, remove: str | list | None = None) -> list[str]:
-	"""Add and/or remove tags on one bank line. Returns its tags after the change."""
+	"""Add and/or remove tags on one bank line. Returns its tags after the change.
+
+	Review tags only need read access, like comments: the CA reviewing the statement
+	often has read-only access to Bank Transaction. Frappe's own tag helper asks for
+	write access, so the tags are written here. Only enabled Mint Tags can be added.
+	"""
 	_check_read(bank_transaction)
 	add_list = [t.strip() for t in (frappe.parse_json(add) if add else []) if t and t.strip()]
-	remove_list = [t.strip() for t in (frappe.parse_json(remove) if remove else []) if t and t.strip()]
+	remove_list = {t.strip().lower() for t in (frappe.parse_json(remove) if remove else []) if t and t.strip()}
 
-	tags = DocTags(BANK_TRANSACTION)
-	for tag in remove_list:
-		tags.remove(bank_transaction, tag)
+	allowed = set(frappe.get_all("Mint Tag", filters={"disabled": 0, "name": ["in", add_list or [""]]}, pluck="name"))
+	unknown = [t for t in add_list if t not in allowed]
+	if unknown:
+		frappe.throw(_("Not a Mint tag: {0}").format(", ".join(unknown)))
+
+	tags = [t for t in _split_tags(frappe.db.get_value(BANK_TRANSACTION, bank_transaction, "_user_tags")) if t.lower() not in remove_list]
 	for tag in add_list:
-		tags.add(bank_transaction, tag)
+		if tag not in tags:
+			if not frappe.db.exists("Tag", tag):
+				frappe.get_doc({"doctype": "Tag", "name": tag}).insert(ignore_permissions=True)
+			tags.append(tag)
+
+	value = ",".join(tags)
+	frappe.db.set_value(BANK_TRANSACTION, bank_transaction, "_user_tags", value, update_modified=False)
+	doc = frappe.get_lazy_doc(BANK_TRANSACTION, bank_transaction)
+	doc.flags.ignore_permissions = True  # read access was checked above
+	update_tags(doc, value)
 	return _split_tags(frappe.db.get_value(BANK_TRANSACTION, bank_transaction, "_user_tags"))
