@@ -124,7 +124,7 @@ const NoAccess = ({ doctype, name }: { doctype: string, name: string }) => <Card
     <span className="text-xs text-muted-foreground">{_("You don't have permission to see this document.")}</span>
 </Card>
 
-const PeekTabs = ({ tabs }: { tabs: ('Details' | 'Ledger' | 'Files')[] }) => {
+const PeekTabs = ({ tabs, fileCount = 0 }: { tabs: ('Details' | 'Ledger' | 'Files')[], fileCount?: number }) => {
     const [tab, setTab] = useAtom(peekTabAtom)
     const active = tabs.includes(tab) ? tab : 'Details'
     return <div className="flex border-b mb-2 -mx-0.5" role="tablist">
@@ -132,6 +132,7 @@ const PeekTabs = ({ tabs }: { tabs: ('Details' | 'Ledger' | 'Files')[] }) => {
             onClick={() => setTab(t)}
             className={cn("px-3 py-1.5 text-xs border-b-2 -mb-px", active === t ? "border-primary font-semibold" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {_(t)}
+            {t === 'Files' && fileCount > 0 && <span className="ml-1 rounded-full bg-primary/10 text-primary px-1.5 text-[10px] font-semibold">{fileCount}</span>}
         </button>)}
     </div>
 }
@@ -368,7 +369,7 @@ const BankTransactionPeek = ({ doc }: { doc: PeekBankTransaction }) => {
             {doc.description && <p className="text-xs text-muted-foreground break-words mt-1">{doc.description}</p>}
             {doc.reference_number && <p className="text-[11px] text-muted-foreground break-all">{_("Bank reference")}: {doc.reference_number}</p>}
         </div>
-        <PeekTabs tabs={tabs} />
+        <PeekTabs tabs={tabs} fileCount={doc.files.length} />
         {tab === 'Details' && <>
             {doc.matches.length === 0 ? <div className="rounded-md border border-dashed p-3 text-xs flex items-center gap-2">
                 <XCircle className="size-4 text-destructive shrink-0" />
@@ -475,7 +476,7 @@ const PaymentEntryPeek = ({ doc }: { doc: PeekPaymentEntry }) => {
     if (doc.no_access) return <NoAccess doctype={doc.doctype} name={doc.name} />
     return <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2"><Badge variant='secondary'>{_("Payment Entry")} · {_(doc.payment_type)}</Badge>{doc.docstatus !== 1 && <DocStatus docstatus={doc.docstatus} />}</div>
-        <PeekTabs tabs={tabs} />
+        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
         {tab === 'Details' && <div className="flex flex-col gap-2"><PaymentEntryBody pe={doc} /></div>}
         {tab === 'Ledger' && <LedgerLines entries={doc.gl_entries ?? []} currency={doc.currency} />}
         {tab === 'Files' && <FilesList files={doc.files ?? []} />}
@@ -488,7 +489,7 @@ const JournalEntryPeek = ({ doc }: { doc: PeekJournalEntry }) => {
     if (doc.no_access) return <NoAccess doctype={doc.doctype} name={doc.name} />
     return <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2"><Badge variant='secondary'>{_("Journal Entry")} · {_(doc.voucher_type)}</Badge>{doc.docstatus !== 1 && <DocStatus docstatus={doc.docstatus} />}</div>
-        <PeekTabs tabs={tabs} />
+        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
         {tab === 'Details' && <div className="flex flex-col gap-2"><JournalEntryBody je={doc} /></div>}
         {tab === 'Ledger' && <LedgerLines entries={doc.gl_entries ?? []} />}
         {tab === 'Files' && <FilesList files={doc.files ?? []} />}
@@ -509,7 +510,7 @@ const InvoicePeek = ({ doc }: { doc: PeekInvoice }) => {
             <PeekLink doctype="Party" partyType={doc.party_type} name={doc.party} label={doc.party_name} className="text-base font-medium">{doc.party_name}</PeekLink>
             <div className="text-[11px] text-muted-foreground">{isSales ? _("Customer") : _("Supplier")}{doc.bill_no ? ` · ${_("bill no {0}", [doc.bill_no])}` : ''}</div>
         </div>
-        <PeekTabs tabs={tabs} />
+        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
         {tab === 'Details' && <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
                 <Field label={_("Invoice date")}><DualDate date={doc.posting_date} stacked /></Field>

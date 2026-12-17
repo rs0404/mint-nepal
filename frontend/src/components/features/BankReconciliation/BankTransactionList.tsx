@@ -49,16 +49,16 @@ const SelectableRow: TableComponents<BankTransaction, RowContext>['TableRow'] = 
 /** "PAY-09781 → SI-01856" links for one bank line */
 const MatchedToCell = ({ entry }: { entry?: MatchedSummaryEntry }) => {
     if (!entry?.matches.length) return <span className="text-muted-foreground">—</span>
-    return <div className="flex flex-col gap-0.5 font-mono text-xs">
-        {entry.matches.map(m => <span key={m.name} className="whitespace-nowrap">
-            <PeekLink doctype={m.doctype} name={m.name}>{shortVoucherName(m.name)}</PeekLink>
-            {m.invoices.length > 0 && <span className="text-muted-foreground"> → </span>}
-            {m.invoices.slice(0, 2).map((inv, i) => <span key={inv.name}>
-                {i > 0 && ', '}
-                <PeekLink doctype={inv.doctype} name={inv.name}>{shortVoucherName(inv.name)}</PeekLink>
-            </span>)}
-            {m.invoices.length > 2 && <span className="text-muted-foreground"> +{m.invoices.length - 2}</span>}
-        </span>)}
+    // Voucher on the first line, its invoices under it, so the column stays narrow
+    return <div className="flex flex-col gap-1 font-mono text-xs leading-tight">
+        {entry.matches.map(m => <div key={m.name} className="flex flex-col">
+            <PeekLink doctype={m.doctype} name={m.name} className="w-fit">{shortVoucherName(m.name)}</PeekLink>
+            {m.invoices.length > 0 && <span className="whitespace-nowrap text-muted-foreground">
+                {'→ '}
+                <PeekLink doctype={m.invoices[0].doctype} name={m.invoices[0].name} className="text-foreground">{shortVoucherName(m.invoices[0].name)}</PeekLink>
+                {m.invoices.length > 1 && <span title={m.invoices.slice(1).map(i => i.name).join(', ')}> +{m.invoices.length - 1}</span>}
+            </span>}
+        </div>)}
     </div>
 }
 
@@ -282,8 +282,10 @@ const BankTransactionListView = () => {
                             </PeekLink> :
                             row.party ? <span className="line-clamp-2">{row.party}</span> : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell><MatchedToCell entry={summary?.[row.name]} /></TableCell>
-                    {!compact && <TableCell>{row.reference_number}</TableCell>}
+                    <TableCell className="w-[110px]"><MatchedToCell entry={summary?.[row.name]} /></TableCell>
+                    {!compact && <TableCell className="max-w-[120px] whitespace-normal">
+                        <span className="line-clamp-2 break-all font-mono text-xs" title={row.reference_number ?? ''}>{row.reference_number}</span>
+                    </TableCell>}
                     <TableCell className="text-right">{formatCurrency(row.withdrawal, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     <TableCell className="text-right">{formatCurrency(row.deposit, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     <TableCell className="text-right">{formatCurrency(row.unallocated_amount, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
