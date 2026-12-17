@@ -25,7 +25,8 @@ export const canPeek = (doctype?: string | null, partyType?: string | null) => {
 
 /** The drawer's history: the last entry is the one on screen. Lives at page level, so it survives tab switches. */
 export const peekStackAtom = atom<PeekRef[]>([])
-export const peekTabAtom = atom<'Details' | 'Ledger' | 'Files'>('Details')
+export type PeekTab = 'Details' | 'Comments' | 'Ledger' | 'Files'
+export const peekTabAtom = atom<PeekTab>('Details')
 
 /** True inside the drawer: links there push onto the history instead of starting a new one */
 export const PeekDrawerContext = createContext(false)

@@ -1,4 +1,4 @@
-import { useAtomValue } from "jotai"
+import { useAtomValue, useSetAtom } from "jotai"
 import { MissingFiltersBanner } from "./MissingFiltersBanner"
 import { bankRecDateAtom, bankRecTransactionSortOrder, selectedBankAccountAtom } from "./bankRecAtoms"
 import { Paragraph } from "@/components/ui/typography"
@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/u
 import { formatCurrency } from "@/lib/numbers"
 import { getCompanyCurrency } from "@/lib/company"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronDown, DollarSign, ExternalLink, ImportIcon, ListIcon, Search, XCircle } from "lucide-react"
+import { ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronDown, DollarSign, ExternalLink, ImportIcon, ListIcon, MessageSquare, Search, XCircle } from "lucide-react"
 import ErrorBanner from "@/components/ui/error-banner"
 import { Badge } from "@/components/ui/badge"
 import { sortTransactionsByDate, useGetBankTransactions } from "./utils"
@@ -27,7 +27,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
 import { TableComponents, TableVirtuoso, TableVirtuosoHandle } from "react-virtuoso"
 import PeekLink from "../Peek/PeekLink"
-import { isDialogOpen, isTypingTarget, MatchedSummaryEntry, shortVoucherName, useGetMatchedSummary, usePeek } from "../Peek/peek"
+import { isDialogOpen, isTypingTarget, MatchedSummaryEntry, peekTabAtom, shortVoucherName, useGetMatchedSummary, usePeek } from "../Peek/peek"
+import { CommentCountButton, NO_TAGS, RowTags, TagFilterBar, useReviewSummary } from "../Peek/review"
 
 interface RowContext {
     selected?: string,
@@ -89,6 +90,12 @@ const BankTransactionListView = () => {
     const summary = matchedSummary?.message
 
     const { current: peeked, isOpen: drawerOpen, openRoot } = usePeek()
+    const setPeekTab = useSetAtom(peekTabAtom)
+
+    const { data: reviewData } = useReviewSummary()
+    const review = reviewData?.message
+    const [tagFilter, setTagFilter] = useState<string[]>([])
+    const [onlyCommented, setOnlyCommented] = useState(false)
 
     const [search, setSearch] = useDebounceValue('', 250)
     const [amountFilter, setAmountFilter] = useState<{ value: number, stringValue?: string | number }>({ value: 0, stringValue: '0.00' })
@@ -111,6 +118,7 @@ const BankTransactionListView = () => {
                 const s = search.toLowerCase()
                 const entry = summary?.[transaction.name]
                 const haystack = [
+                    ...(review?.[transaction.name]?.tags ?? []),
                     transaction.description,
                     transaction.reference_number,
                     entry?.party_name,
@@ -155,6 +163,18 @@ const BankTransactionListView = () => {
 
             }
 
+            if (tagFilter.length) {
+                const tags = review?.[transaction.name]?.tags ?? []
+                const hit = tagFilter.some(t => t === NO_TAGS ? tags.length === 0 : tags.includes(t))
+                if (!hit) {
+                    return false
+                }
+            }
+
+            if (onlyCommented && !review?.[transaction.name]?.comment_count) {
+                return false
+            }
+
             if (amountFilter.value > 0 && transaction.withdrawal !== amountFilter.value && transaction.deposit !== amountFilter.value) {
                 return false
             }
@@ -163,7 +183,7 @@ const BankTransactionListView = () => {
         })
 
         return sortTransactionsByDate(filtered, sortOrder)
-    }, [data, search, amountFilter, typeFilter, status, sortOrder, summary])
+    }, [data, search, amountFilter, typeFilter, status, sortOrder, summary, review, tagFilter, onlyCommented])
 
     /** Keyboard: up/down move, Enter opens, / jumps to search. Esc is handled by the drawer. */
     const [selectedIndex, setSelectedIndex] = useState(-1)
@@ -178,6 +198,12 @@ const BankTransactionListView = () => {
         setSelectedIndex(filteredResults.findIndex(t => t.name === transaction.name))
         openTransaction(transaction)
     }, [filteredResults, openTransaction])
+
+    const openComments = useCallback((transaction: BankTransaction) => {
+        setSelectedIndex(filteredResults.findIndex(t => t.name === transaction.name))
+        openTransaction(transaction)
+        setPeekTab('Comments')
+    }, [filteredResults, openTransaction, setPeekTab])
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -247,6 +273,15 @@ const BankTransactionListView = () => {
             setStatus={setStatus}
         />}
 
+        {data && data.message.length > 0 && <TagFilterBar
+            summary={review}
+            total={data.message.length}
+            selected={tagFilter}
+            setSelected={setTagFilter}
+            onlyComments={onlyCommented}
+            setOnlyComments={setOnlyCommented}
+        />}
+
         <TableVirtuoso
             ref={virtuosoRef}
             data={filteredResults}
@@ -267,6 +302,7 @@ const BankTransactionListView = () => {
                     <TableHead className="text-right">{_("Deposit")}</TableHead>
                     <TableHead className="text-right">{_("Unallocated")}</TableHead>
                     {!compact && <TableHead>{_("Type")}</TableHead>}
+                    <TableHead className="w-10" title={_("Comments")}><MessageSquare className="size-4" /></TableHead>
                     <TableHead>{_("Status")}</TableHead>
                     <TableHead>{_("Actions")}</TableHead>
                 </TableRow>
@@ -274,7 +310,7 @@ const BankTransactionListView = () => {
             itemContent={(_index, row) => (
                 <>
                     <TableCell><DualDate date={row.date} stacked /></TableCell>
-                    <TableCell className="min-w-[240px] max-w-[360px] whitespace-normal"><span className="line-clamp-3 break-words" title={row.description}><HighlightMatch text={row.description} search={search} /></span></TableCell>
+                    <TableCell className="min-w-[240px] max-w-[360px] whitespace-normal"><span className="line-clamp-3 break-words" title={row.description}><HighlightMatch text={row.description} search={search} /></span><RowTags tags={review?.[row.name]?.tags} /></TableCell>
                     <TableCell className="max-w-[180px] whitespace-normal">
                         {summary?.[row.name]?.party ?
                             <PeekLink doctype="Party" partyType={summary[row.name].party_type} name={summary[row.name].party as string} label={summary[row.name].party_name ?? undefined} className="line-clamp-2 break-words">
@@ -290,6 +326,7 @@ const BankTransactionListView = () => {
                     <TableCell className="text-right">{formatCurrency(row.deposit, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     <TableCell className="text-right">{formatCurrency(row.unallocated_amount, bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? ''))}</TableCell>
                     {!compact && <TableCell>{row.transaction_type ? <Badge variant={'outline'}>{row.transaction_type}</Badge> : null}</TableCell>}
+                    <TableCell className="px-1"><CommentCountButton count={review?.[row.name]?.comment_count ?? 0} onClick={() => openComments(row)} /></TableCell>
                     <TableCell>
                         <button type="button" onClick={() => onRowClick(row)} title={_("Show what this line is reconciled with")} className="cursor-pointer rounded-md hover:bg-muted">
                         {(!row.allocated_amount || (row.allocated_amount && row.allocated_amount === 0)) ?

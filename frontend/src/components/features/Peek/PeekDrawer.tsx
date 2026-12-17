@@ -17,8 +17,9 @@ import { selectedBankAccountAtom } from "../BankReconciliation/bankRecAtoms"
 import PeekLink from "./PeekLink"
 import {
     daysBetween, isDialogOpen, isTypingTarget, PeekBankTransaction, PeekDrawerContext, PeekFile, PeekGLEntry, PeekInvoice,
-    PeekJournalEntry, PeekMatch, PeekParty, PeekPaymentEntry, PeekRef, peekTabAtom, PeekVoucher, shortVoucherName, usePeek, usePeekDocument
+    PeekJournalEntry, PeekMatch, PeekParty, PeekPaymentEntry, PeekRef, PeekTab, peekTabAtom, PeekVoucher, shortVoucherName, usePeek, usePeekDocument
 } from "./peek"
+import { CommentsPanel, ReviewTags, useComments } from "./review"
 
 /**
  * Side drawer that previews a bank line, voucher, invoice or party without leaving Mint.
@@ -124,7 +125,7 @@ const NoAccess = ({ doctype, name }: { doctype: string, name: string }) => <Card
     <span className="text-xs text-muted-foreground">{_("You don't have permission to see this document.")}</span>
 </Card>
 
-const PeekTabs = ({ tabs, fileCount = 0 }: { tabs: ('Details' | 'Ledger' | 'Files')[], fileCount?: number }) => {
+const PeekTabs = ({ tabs, counts = {} }: { tabs: PeekTab[], counts?: Partial<Record<PeekTab, number>> }) => {
     const [tab, setTab] = useAtom(peekTabAtom)
     const active = tabs.includes(tab) ? tab : 'Details'
     return <div className="flex border-b mb-2 -mx-0.5" role="tablist">
@@ -132,12 +133,12 @@ const PeekTabs = ({ tabs, fileCount = 0 }: { tabs: ('Details' | 'Ledger' | 'File
             onClick={() => setTab(t)}
             className={cn("px-3 py-1.5 text-xs border-b-2 -mb-px", active === t ? "border-primary font-semibold" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {_(t)}
-            {t === 'Files' && fileCount > 0 && <span className="ml-1 rounded-full bg-primary/10 text-primary px-1.5 text-[10px] font-semibold">{fileCount}</span>}
+            {(counts[t] ?? 0) > 0 && <span className="ml-1 rounded-full bg-primary/10 text-primary px-1.5 text-[10px] font-semibold">{counts[t]}</span>}
         </button>)}
     </div>
 }
 
-const useActiveTab = (tabs: ('Details' | 'Ledger' | 'Files')[]) => {
+const useActiveTab = (tabs: PeekTab[]) => {
     const tab = useAtomValue(peekTabAtom)
     return tabs.includes(tab) ? tab : 'Details'
 }
@@ -356,8 +357,9 @@ const FilesList = ({ files }: { files: PeekFile[] }) => {
 /* ---------- Views ---------- */
 
 const BankTransactionPeek = ({ doc }: { doc: PeekBankTransaction }) => {
-    const tabs: ('Details' | 'Ledger' | 'Files')[] = ['Details', 'Ledger', 'Files']
+    const tabs: PeekTab[] = ['Details', 'Comments', 'Ledger', 'Files']
     const tab = useActiveTab(tabs)
+    const { data: review } = useComments(doc.name)
     const isDeposit = doc.deposit > 0
     const amount = isDeposit ? doc.deposit : doc.withdrawal
 
@@ -369,7 +371,8 @@ const BankTransactionPeek = ({ doc }: { doc: PeekBankTransaction }) => {
             {doc.description && <p className="text-xs text-muted-foreground break-words mt-1">{doc.description}</p>}
             {doc.reference_number && <p className="text-[11px] text-muted-foreground break-all">{_("Bank reference")}: {doc.reference_number}</p>}
         </div>
-        <PeekTabs tabs={tabs} fileCount={doc.files.length} />
+        <ReviewTags bankTransaction={doc.name} />
+        <PeekTabs tabs={tabs} counts={{ Files: doc.files.length, Comments: review?.message.comments.length }} />
         {tab === 'Details' && <>
             {doc.matches.length === 0 ? <div className="rounded-md border border-dashed p-3 text-xs flex items-center gap-2">
                 <XCircle className="size-4 text-destructive shrink-0" />
@@ -392,6 +395,7 @@ const BankTransactionPeek = ({ doc }: { doc: PeekBankTransaction }) => {
                 <LedgerLines entries={m.gl_entries} currency={doc.currency} />
             </Card>)}
         </div>}
+        {tab === 'Comments' && <CommentsPanel bankTransaction={doc.name} />}
         {tab === 'Files' && <FilesList files={doc.files} />}
     </div>
 }
@@ -471,12 +475,12 @@ const UndoSection = ({ doc }: { doc: PeekBankTransaction }) => {
 }
 
 const PaymentEntryPeek = ({ doc }: { doc: PeekPaymentEntry }) => {
-    const tabs: ('Details' | 'Ledger' | 'Files')[] = ['Details', 'Ledger', 'Files']
+    const tabs: PeekTab[] = ['Details', 'Ledger', 'Files']
     const tab = useActiveTab(tabs)
     if (doc.no_access) return <NoAccess doctype={doc.doctype} name={doc.name} />
     return <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2"><Badge variant='secondary'>{_("Payment Entry")} · {_(doc.payment_type)}</Badge>{doc.docstatus !== 1 && <DocStatus docstatus={doc.docstatus} />}</div>
-        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
+        <PeekTabs tabs={tabs} counts={{ Files: doc.files?.length ?? 0 }} />
         {tab === 'Details' && <div className="flex flex-col gap-2"><PaymentEntryBody pe={doc} /></div>}
         {tab === 'Ledger' && <LedgerLines entries={doc.gl_entries ?? []} currency={doc.currency} />}
         {tab === 'Files' && <FilesList files={doc.files ?? []} />}
@@ -484,12 +488,12 @@ const PaymentEntryPeek = ({ doc }: { doc: PeekPaymentEntry }) => {
 }
 
 const JournalEntryPeek = ({ doc }: { doc: PeekJournalEntry }) => {
-    const tabs: ('Details' | 'Ledger' | 'Files')[] = ['Details', 'Ledger', 'Files']
+    const tabs: PeekTab[] = ['Details', 'Ledger', 'Files']
     const tab = useActiveTab(tabs)
     if (doc.no_access) return <NoAccess doctype={doc.doctype} name={doc.name} />
     return <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2"><Badge variant='secondary'>{_("Journal Entry")} · {_(doc.voucher_type)}</Badge>{doc.docstatus !== 1 && <DocStatus docstatus={doc.docstatus} />}</div>
-        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
+        <PeekTabs tabs={tabs} counts={{ Files: doc.files?.length ?? 0 }} />
         {tab === 'Details' && <div className="flex flex-col gap-2"><JournalEntryBody je={doc} /></div>}
         {tab === 'Ledger' && <LedgerLines entries={doc.gl_entries ?? []} />}
         {tab === 'Files' && <FilesList files={doc.files ?? []} />}
@@ -497,7 +501,7 @@ const JournalEntryPeek = ({ doc }: { doc: PeekJournalEntry }) => {
 }
 
 const InvoicePeek = ({ doc }: { doc: PeekInvoice }) => {
-    const tabs: ('Details' | 'Ledger' | 'Files')[] = ['Details', 'Ledger', 'Files']
+    const tabs: PeekTab[] = ['Details', 'Ledger', 'Files']
     const tab = useActiveTab(tabs)
     if (doc.no_access) return <NoAccess doctype={doc.doctype} name={doc.name} />
     const isSales = doc.doctype === 'Sales Invoice'
@@ -510,7 +514,7 @@ const InvoicePeek = ({ doc }: { doc: PeekInvoice }) => {
             <PeekLink doctype="Party" partyType={doc.party_type} name={doc.party} label={doc.party_name} className="text-base font-medium">{doc.party_name}</PeekLink>
             <div className="text-[11px] text-muted-foreground">{isSales ? _("Customer") : _("Supplier")}{doc.bill_no ? ` · ${_("bill no {0}", [doc.bill_no])}` : ''}</div>
         </div>
-        <PeekTabs tabs={tabs} fileCount={doc.files?.length ?? 0} />
+        <PeekTabs tabs={tabs} counts={{ Files: doc.files?.length ?? 0 }} />
         {tab === 'Details' && <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
                 <Field label={_("Invoice date")}><DualDate date={doc.posting_date} stacked /></Field>

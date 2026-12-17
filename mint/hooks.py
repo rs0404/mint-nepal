@@ -84,6 +84,7 @@ add_to_apps_screen = [
 
 # before_install = "mint.install.before_install"
 after_install = "mint.setup.install.after_install"
+after_migrate = ["mint.setup.review_tags.ensure_default_tags"]
 
 # Uninstallation
 # ------------
