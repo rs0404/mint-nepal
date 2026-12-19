@@ -4,7 +4,7 @@ import { bankRecDateAtom, bankRecTransactionSortOrder, selectedBankAccountAtom }
 import { Paragraph } from "@/components/ui/typography"
 import { formatDate } from "@/lib/date"
 import DualDate from "@/components/common/DualDate"
-import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableRow } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/numbers"
 import { getCompanyCurrency } from "@/lib/company"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -240,6 +240,15 @@ const BankTransactionListView = () => {
     // The drawer's bank line wins: keep the highlight on it
     const selectedName = drawerOpen && peeked?.doctype === 'Bank Transaction' ? peeked.name : filteredResults[selectedIndex]?.name
     const compact = drawerOpen
+    const currency = bankAccount?.account_currency ?? getCompanyCurrency(bankAccount?.company ?? '')
+
+    // Totals of the rows the filters leave on screen
+    const totals = useMemo(() => filteredResults.reduce((acc, row) => {
+        acc.withdrawal += row.withdrawal ?? 0
+        acc.deposit += row.deposit ?? 0
+        acc.unallocated += row.unallocated_amount ?? 0
+        return acc
+    }, { withdrawal: 0, deposit: 0, unallocated: 0 }), [filteredResults])
 
     return <div className="space-y-4 py-2">
 
@@ -290,7 +299,17 @@ const BankTransactionListView = () => {
                 Table: Table,
                 TableBody: TableBody,
                 TableRow: SelectableRow,
+                TableFoot: TableFooter,
             }}
+            fixedFooterContent={filteredResults.length > 0 ? () => (
+                <TableRow className="bg-muted hover:bg-muted">
+                    <TableCell colSpan={compact ? 4 : 5}>{_("Total ({0} entries)", [String(filteredResults.length)])}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(totals.withdrawal, currency)}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(totals.deposit, currency)}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(totals.unallocated, currency)}</TableCell>
+                    <TableCell colSpan={compact ? 3 : 4} />
+                </TableRow>
+            ) : undefined}
             fixedHeaderContent={() => (
                 <TableRow>
                     <TableHead>{_("Date")}</TableHead>
